@@ -13,12 +13,12 @@ public class FoodProduct extends Product implements Perishable, Shippable{
         this.id = id;
         this.name = name;
         this.category = category;
-        if (price.doubleValue() < 0)
+        if (price.doubleValue() > 0)
             this.price = price;
         else
             throw new IllegalArgumentException("Price cannot be negative.");
         this.expirationDate = expirationDate;
-        if (weight.doubleValue() < 0)
+        if (weight.doubleValue() > 0)
             this.weight = weight;
         else
             throw new IllegalArgumentException("Weight cannot be negative.");
@@ -38,11 +38,11 @@ public class FoodProduct extends Product implements Perishable, Shippable{
 
     @Override
     public BigDecimal calculateShippingCost() {
-        return weight().multiply(BigDecimal.valueOf(50));
+        return BigDecimal.valueOf(weight() * 50);
     }
 
     @Override
-    public BigDecimal weight() {
-        return weight;
+    public double weight() {
+        return weight.doubleValue();
     }
 }

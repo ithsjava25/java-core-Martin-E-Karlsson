@@ -9,7 +9,7 @@ public abstract class Product {
     protected Category category;
     protected BigDecimal price;
 
-    public UUID id() {
+    public UUID uuid() {
         return id;
     }
 

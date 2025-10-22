@@ -13,7 +13,7 @@ public class ElectronicsProduct extends Product implements Shippable{
         this.name = name;
         this.category = category;
         this.price = price;
-        if (warrantyMonths < 0)
+        if (warrantyMonths > 0)
             this.warrantyMonths = warrantyMonths;
         else
             throw new IllegalArgumentException("Warranty months cannot be negative.");
@@ -26,12 +26,12 @@ public class ElectronicsProduct extends Product implements Shippable{
     }
 
     @Override
-    public BigDecimal weight() {
-        return weight;
+    public double weight() {
+        return weight.doubleValue();
     }
 
     @Override
     public String productDetails() {
-        return String.format("Electronics: %s, Warranty: %d", name, warrantyMonths);
+        return String.format("Electronics: %s, Warranty: %d months", name, warrantyMonths);
     }
 }

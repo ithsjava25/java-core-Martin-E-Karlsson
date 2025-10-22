@@ -7,6 +7,6 @@ public interface Perishable {
     LocalDate expirationDate();
 
     default boolean isExpired(){
-        return Objects.equals(expirationDate(), LocalDate.now());
+        return !expirationDate().isAfter(LocalDate.now());
     }
 }

@@ -8,7 +8,7 @@ import java.util.function.Function;
  * The Category class creates a static map which adds a new value object instances used to define the category of a
  * product.
  */
-public final class Category {
+public final class Category implements Comparable<Category>{
     // A static map which holds an instance of every category
     private final static Map<String, Category> CACHE = new HashMap<>();
     // The immutable name of a category
@@ -44,4 +44,10 @@ public final class Category {
     public String getName() {
         return name;
     }
+
+    @Override
+    public int compareTo(Category other) {
+        return this.name.compareTo(other.name);
+    }
+
 }
