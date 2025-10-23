@@ -1,7 +1,6 @@
 package com.example;
 
 import java.math.BigDecimal;
-import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.*;
@@ -142,27 +141,25 @@ class WarehouseAnalyzer {
      * number of standard deviations. Uses population standard deviation over all products.
      * Test expectation: with a mostly tight cluster and two extremes, calling with 2.0 returns the two extremes.
      *
-     * @param standardDeviations threshold in standard deviations (e.g., 2.0)
      * @return list of products considered outliers
      */
-    public List<Product> findPriceOutliers(double standardDeviations) {
+    public List<Product> findPriceOutliers() {
         List<Product> products = warehouse.getProducts();
-        int n = products.size();
+        List<Double> prices = products.stream()
+                .map(product -> product.price.doubleValue())
+                .sorted()
+                .toList();
+        int n = prices.size();
         if (n == 0) return List.of();
-        double sum = products.stream().map(Product::price).mapToDouble(bd -> bd.doubleValue()).sum();
-        double mean = sum / n;
-        double variance = products.stream()
-                .map(Product::price)
-                .mapToDouble(bd -> Math.pow(bd.doubleValue() - mean, 2))
-                .sum() / n;
-        double std = Math.sqrt(variance);
-        double threshold = standardDeviations * std;
-        List<Product> outliers = new ArrayList<>();
-        for (Product p : products) {
-            double diff = Math.abs(p.price().doubleValue() - mean);
-            if (diff > threshold) outliers.add(p);
-        }
-        return outliers;
+        double firstQuartile = calculatePercentile(prices, 0.25);
+        double thirdQuartile = calculatePercentile(prices, 0.75);
+        double interquartileRange = firstQuartile - thirdQuartile;
+        double lowerLimit = firstQuartile - 1.5 * interquartileRange;
+        double upperLimit = thirdQuartile + 1.5 * interquartileRange;
+        return products.stream()
+                .filter(product -> product.price.doubleValue() < lowerLimit ||
+                        product.price.doubleValue() > upperLimit)
+                .toList();
     }
     
     /**
@@ -289,6 +286,21 @@ class WarehouseAnalyzer {
         Product mostExpensive = items.stream().max(Comparator.comparing(Product::price)).orElse(null);
         Product cheapest = items.stream().min(Comparator.comparing(Product::price)).orElse(null);
         return new InventoryStatistics(totalProducts, totalValue, averagePrice, expiredCount, categoryCount, mostExpensive, cheapest);
+    }
+
+    /**
+     * Calculates a specified percentile on a list of doubles
+     * @param doubleList A list of doubles
+     * @param percentile The desired percentile to be calculated written as decimal number between 0.00 and 1.00
+     * @return The value of the approximated percentile as a double
+     */
+    private static double calculatePercentile(List<Double> doubleList, double percentile) {
+        int numberOfElements = doubleList.size();
+        double fractionalIndex = percentile * (numberOfElements - 1);
+        int lowerElement = (int) Math.floor(fractionalIndex);
+        int upperElement = (int) Math.ceil(fractionalIndex);
+        if (lowerElement == upperElement) return doubleList.get(lowerElement);
+        return doubleList.get(lowerElement) + (fractionalIndex - lowerElement) * (doubleList.get(upperElement) - doubleList.get(lowerElement));
     }
 }
 
