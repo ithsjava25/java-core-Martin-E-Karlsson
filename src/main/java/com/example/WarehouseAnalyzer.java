@@ -27,14 +27,18 @@ class WarehouseAnalyzer {
      * @return a list of products with minPrice <= price <= maxPrice, in the warehouse's iteration order
      */
     public List<Product> findProductsInPriceRange(BigDecimal minPrice, BigDecimal maxPrice) {
-        List<Product> result = new ArrayList<>();
-        for (Product p : warehouse.getProducts()) {
-            BigDecimal price = p.price();
-            if (price.compareTo(minPrice) >= 0 && price.compareTo(maxPrice) <= 0) {
-                result.add(p);
-            }
-        }
-        return result;
+        return warehouse.getProducts().stream()
+                .filter(product -> product.price.compareTo(minPrice)>=0 &&
+                        product.price.compareTo(maxPrice) <= 0)
+                .toList();
+//        List<Product> result = new ArrayList<>();
+//        for (Product p : warehouse.getProducts()) {
+//            BigDecimal price = p.price();
+//            if (price.compareTo(minPrice) >= 0 && price.compareTo(maxPrice) <= 0) {
+//                result.add(p);
+//            }
+//        }
+//        return result;
     }
     
     /**
@@ -149,11 +153,12 @@ class WarehouseAnalyzer {
                 .map(product -> product.price.doubleValue())
                 .sorted()
                 .toList();
+        IO.println(prices.toString());
         int n = prices.size();
         if (n == 0) return List.of();
         double firstQuartile = calculatePercentile(prices, 0.25);
         double thirdQuartile = calculatePercentile(prices, 0.75);
-        double interquartileRange = firstQuartile - thirdQuartile;
+        double interquartileRange = thirdQuartile - firstQuartile;
         double lowerLimit = firstQuartile - 1.5 * interquartileRange;
         double upperLimit = thirdQuartile + 1.5 * interquartileRange;
         return products.stream()
@@ -175,7 +180,8 @@ class WarehouseAnalyzer {
         double maxW = maxWeightPerGroup.doubleValue();
         List<Shippable> items = warehouse.shippableProducts();
         // Sort by descending weight (First-Fit Decreasing)
-        items.sort((a, b) -> Double.compare(Objects.requireNonNullElse(b.weight(), 0.0), Objects.requireNonNullElse(a.weight(), 0.0)));
+        items = items.stream().sorted((a, b) -> Double.compare(Objects.requireNonNullElse(b.weight(), 0.0),
+                Objects.requireNonNullElse(a.weight(), 0.0))).toList();
         List<List<Shippable>> bins = new ArrayList<>();
         for (Shippable item : items) {
             double w = Objects.requireNonNullElse(item.weight(), 0.0);
@@ -300,7 +306,8 @@ class WarehouseAnalyzer {
         int lowerElement = (int) Math.floor(fractionalIndex);
         int upperElement = (int) Math.ceil(fractionalIndex);
         if (lowerElement == upperElement) return doubleList.get(lowerElement);
-        return doubleList.get(lowerElement) + (fractionalIndex - lowerElement) * (doubleList.get(upperElement) - doubleList.get(lowerElement));
+        return doubleList.get(lowerElement) + (fractionalIndex - lowerElement) *
+                (doubleList.get(upperElement) - doubleList.get(lowerElement));
     }
 }
 
