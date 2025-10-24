@@ -27,18 +27,14 @@ class WarehouseAnalyzer {
      * @return a list of products with minPrice <= price <= maxPrice, in the warehouse's iteration order
      */
     public List<Product> findProductsInPriceRange(BigDecimal minPrice, BigDecimal maxPrice) {
+        if (minPrice == null)
+            throw new IllegalArgumentException("minPrice must not be null");
+        if (maxPrice == null)
+            throw new IllegalArgumentException("maxPrice must not be null");
         return warehouse.getProducts().stream()
                 .filter(product -> product.price.compareTo(minPrice)>=0 &&
                         product.price.compareTo(maxPrice) <= 0)
                 .toList();
-//        List<Product> result = new ArrayList<>();
-//        for (Product p : warehouse.getProducts()) {
-//            BigDecimal price = p.price();
-//            if (price.compareTo(minPrice) >= 0 && price.compareTo(maxPrice) <= 0) {
-//                result.add(p);
-//            }
-//        }
-//        return result;
     }
     
     /**
@@ -52,16 +48,12 @@ class WarehouseAnalyzer {
     public List<Perishable> findProductsExpiringWithinDays(int days) {
         LocalDate today = LocalDate.now();
         LocalDate end = today.plusDays(days);
-        List<Perishable> result = new ArrayList<>();
-        for (Product p : warehouse.getProducts()) {
-            if (p instanceof Perishable per) {
-                LocalDate exp = per.expirationDate();
-                if (!exp.isBefore(today) && !exp.isAfter(end)) {
-                    result.add(per);
-                }
-            }
-        }
-        return result;
+        return warehouse.getProducts().stream()
+                .filter(product -> product instanceof Perishable)
+                .map(product -> (Perishable) product)
+                .filter(perishable -> !perishable.expirationDate().isBefore(today) &&
+                        !perishable.expirationDate().isAfter(end))
+                .toList();
     }
     
     /**
