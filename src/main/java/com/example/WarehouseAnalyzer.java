@@ -46,6 +46,8 @@ class WarehouseAnalyzer {
      * @return list of Perishable items expiring within the window
      */
     public List<Perishable> findProductsExpiringWithinDays(int days) {
+        if (days <= 0)
+            throw new IllegalArgumentException("Days must be greater than 0.");
         LocalDate today = LocalDate.now();
         LocalDate end = today.plusDays(days);
         return warehouse.getProducts().stream()
@@ -66,13 +68,9 @@ class WarehouseAnalyzer {
      */
     public List<Product> searchProductsByName(String searchTerm) {
         String term = searchTerm.toLowerCase(Locale.ROOT);
-        List<Product> result = new ArrayList<>();
-        for (Product p : warehouse.getProducts()) {
-            if (p.name().toLowerCase(Locale.ROOT).contains(term)) {
-                result.add(p);
-            }
-        }
-        return result;
+        return warehouse.getProducts().stream()
+                .filter(product -> product.name.toLowerCase().contains(term))
+                .toList();
     }
     
     /**
@@ -83,14 +81,18 @@ class WarehouseAnalyzer {
      * @return list of products with price > threshold
      */
     public List<Product> findProductsAbovePrice(BigDecimal price) {
-        List<Product> result = new ArrayList<>();
-        for (Product p : warehouse.getProducts()) {
-            if (p.price().compareTo(price) > 0) {
-                result.add(p);
-            }
-        }
-        return result;
+        return warehouse.getProducts().stream()
+                .filter(product -> product.price.compareTo(price) > 0)
+                .toList();
     }
+//        List<Product> result = new ArrayList<>();
+//        for (Product p : warehouse.getProducts()) {
+//            if (p.price().compareTo(price) > 0) {
+//                result.add(p);
+//            }
+//        }
+//        return result;
+//    }
     
     // Analytics Methods
     /**
