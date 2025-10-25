@@ -5,7 +5,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
-import java.util.stream.Collector;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -180,24 +180,6 @@ class WarehouseAnalyzer {
                             () -> bins.add(new ArrayList<>(List.of(item)))
                     );
         } );
-//        List<List<Shippable>> bins = new ArrayList<>();
-//        for (Shippable item : items) {
-//            double w = Objects.requireNonNullElse(item.weight(), 0.0);
-//            boolean placed = false;
-//            for (List<Shippable> bin : bins) {
-//                double binWeight = bin.stream().map(Shippable::weight).reduce(0.0, Double::sum);
-//                if (binWeight + w <= maxW) {
-//                    bin.add(item);
-//                    placed = true;
-//                    break;
-//                }
-//            }
-//            if (!placed) {
-//                List<Shippable> newBin = new ArrayList<>();
-//                newBin.add(item);
-//                bins.add(newBin);
-//            }
-//        }
         List<ShippingGroup> groups = new ArrayList<>();
         for (List<Shippable> bin : bins) groups.add(new ShippingGroup(bin));
         return groups;
@@ -216,29 +198,51 @@ class WarehouseAnalyzer {
      * @return a map from Product to its discounted price
      */
     public Map<Product, BigDecimal> calculateExpirationBasedDiscounts() {
-        Map<Product, BigDecimal> result = new HashMap<>();
-        LocalDate today = LocalDate.now();
-        for (Product p : warehouse.getProducts()) {
-            BigDecimal discounted = p.price();
-            if (p instanceof Perishable per) {
-                LocalDate exp = per.expirationDate();
-                long daysBetween = ChronoUnit.DAYS.between(today, exp);
-                if (daysBetween == 0) {
-                    discounted = p.price().multiply(new BigDecimal("0.50"));
-                } else if (daysBetween == 1) {
-                    discounted = p.price().multiply(new BigDecimal("0.70"));
-                } else if (daysBetween > 1 && daysBetween <= 3) {
-                    discounted = p.price().multiply(new BigDecimal("0.85"));
-                } else {
-                    discounted = p.price();
-                }
-                discounted = discounted.setScale(2, RoundingMode.HALF_UP);
-            }
-            result.put(p, discounted);
-        }
-        return result;
+//        Map<Product, BigDecimal> result = new HashMap<>();
+//        LocalDate today = LocalDate.now();
+        return warehouse.getProducts().stream()
+                .filter(product -> product instanceof Perishable)
+                .collect(Collectors.toMap(
+                        Function.identity(),
+                        WarehouseAnalyzer::calculateProductDiscount
+                        )
+                );
+//        for (Product p : warehouse.getProducts()) {
+//            BigDecimal discounted = p.price();
+//            if (p instanceof Perishable per) {
+//                LocalDate exp = per.expirationDate();
+//                long daysBetween = ChronoUnit.DAYS.between(today, exp);
+//                if (daysBetween == 0) {
+//                    discounted = p.price().multiply(new BigDecimal("0.50"));
+//                } else if (daysBetween == 1) {
+//                    discounted = p.price().multiply(new BigDecimal("0.70"));
+//                } else if (daysBetween > 1 && daysBetween <= 3) {
+//                    discounted = p.price().multiply(new BigDecimal("0.85"));
+//                } else {
+//                    discounted = p.price();
+//                }
+//                discounted = discounted.setScale(2, RoundingMode.HALF_UP);
+//            }
+//            result.put(p, discounted);
+//        }
+//        return result;
     }
-    
+
+    private static BigDecimal calculateProductDiscount(Product product) {
+        Perishable perishable = (Perishable) product;
+        LocalDate expirationDate = perishable.expirationDate();
+        long daysBetween = ChronoUnit.DAYS.between(LocalDate.now(), expirationDate);
+        BigDecimal price = product.price();
+        if (daysBetween == 0)
+            return price.multiply(new BigDecimal("0.50")).setScale(2, RoundingMode.HALF_UP);
+        else if (daysBetween == 1)
+            return price.multiply(new BigDecimal("0.70")).setScale(2, RoundingMode.HALF_UP);
+        else if (daysBetween > 1 && daysBetween <= 3)
+            return price.multiply(new BigDecimal("0.85")).setScale(2, RoundingMode.HALF_UP);
+        else
+            return price;
+    }
+
     /**
      * Evaluates inventory business rules and returns a summary:
      *  - High-value percentage: proportion of products considered high-value (e.g., price >= some threshold).
