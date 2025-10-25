@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.stream.Collector;
 import java.util.stream.Collectors;
 
 /**
@@ -123,32 +124,6 @@ class WarehouseAnalyzer {
             result.put(category, average);
         });
         return result;
-//        Map<Category, BigDecimal> result = new HashMap<>();
-//        for (Map.Entry<Category, List<Product>> e : byCat.entrySet()) {
-//            Category cat = e.getKey();
-//            List<Product> items = e.getValue();
-//            BigDecimal weightedSum = BigDecimal.ZERO;
-//            double weightSum = 0.0;
-//            for (Product p : items) {
-//                if (p instanceof Shippable s) {
-//                    double w = Optional.ofNullable(s.weight()).orElse(0.0);
-//                    if (w > 0) {
-//                        BigDecimal wBD = BigDecimal.valueOf(w);
-//                        weightedSum = weightedSum.add(p.price().multiply(wBD));
-//                        weightSum += w;
-//                    }
-//                }
-//            }
-//            BigDecimal avg;
-//            if (weightSum > 0) {
-//                avg = weightedSum.divide(BigDecimal.valueOf(weightSum), 2, RoundingMode.HALF_UP);
-//            } else {
-//                BigDecimal sum = items.stream().map(Product::price).reduce(BigDecimal.ZERO, BigDecimal::add);
-//                avg = sum.divide(BigDecimal.valueOf(items.size()), 2, RoundingMode.HALF_UP);
-//            }
-//            result.put(cat, avg);
-//        }
-//        return result;
     }
     
     /**
@@ -191,31 +166,43 @@ class WarehouseAnalyzer {
         double maxW = maxWeightPerGroup.doubleValue();
         List<Shippable> items = warehouse.shippableProducts();
         // Sort by descending weight (First-Fit Decreasing)
-        items = items.stream().sorted((a, b) -> Double.compare(Objects.requireNonNullElse(b.weight(), 0.0),
-                Objects.requireNonNullElse(a.weight(), 0.0))).toList();
+        items = items.stream().sorted((a, b) -> Double.compare(b.weight(),
+                a.weight())).toList();
+
         List<List<Shippable>> bins = new ArrayList<>();
-        for (Shippable item : items) {
-            double w = Objects.requireNonNullElse(item.weight(), 0.0);
-            boolean placed = false;
-            for (List<Shippable> bin : bins) {
-                double binWeight = bin.stream().map(Shippable::weight).reduce(0.0, Double::sum);
-                if (binWeight + w <= maxW) {
-                    bin.add(item);
-                    placed = true;
-                    break;
-                }
-            }
-            if (!placed) {
-                List<Shippable> newBin = new ArrayList<>();
-                newBin.add(item);
-                bins.add(newBin);
-            }
-        }
+        items.forEach(item -> {
+            bins.stream()
+                    .filter(bin -> maxW - item.weight() >= bin.stream().
+                            map(Shippable::weight).reduce(0.0, Double::sum))
+                    .findFirst()
+                    .ifPresentOrElse(
+                            bin -> bin.add(item),
+                            () -> bins.add(new ArrayList<>(List.of(item)))
+                    );
+        } );
+//        List<List<Shippable>> bins = new ArrayList<>();
+//        for (Shippable item : items) {
+//            double w = Objects.requireNonNullElse(item.weight(), 0.0);
+//            boolean placed = false;
+//            for (List<Shippable> bin : bins) {
+//                double binWeight = bin.stream().map(Shippable::weight).reduce(0.0, Double::sum);
+//                if (binWeight + w <= maxW) {
+//                    bin.add(item);
+//                    placed = true;
+//                    break;
+//                }
+//            }
+//            if (!placed) {
+//                List<Shippable> newBin = new ArrayList<>();
+//                newBin.add(item);
+//                bins.add(newBin);
+//            }
+//        }
         List<ShippingGroup> groups = new ArrayList<>();
         for (List<Shippable> bin : bins) groups.add(new ShippingGroup(bin));
         return groups;
     }
-    
+
     // Business Rules Methods
     /**
      * Calculates discounted prices for perishable products based on proximity to expiration.
