@@ -3,6 +3,7 @@ package com.example;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -85,14 +86,6 @@ class WarehouseAnalyzer {
                 .filter(product -> product.price.compareTo(price) > 0)
                 .toList();
     }
-//        List<Product> result = new ArrayList<>();
-//        for (Product p : warehouse.getProducts()) {
-//            if (p.price().compareTo(price) > 0) {
-//                result.add(p);
-//            }
-//        }
-//        return result;
-//    }
     
     // Analytics Methods
     /**
@@ -107,31 +100,55 @@ class WarehouseAnalyzer {
         Map<Category, List<Product>> byCat = warehouse.getProducts().stream()
                 .collect(Collectors.groupingBy(Product::category));
         Map<Category, BigDecimal> result = new HashMap<>();
-        for (Map.Entry<Category, List<Product>> e : byCat.entrySet()) {
-            Category cat = e.getKey();
-            List<Product> items = e.getValue();
-            BigDecimal weightedSum = BigDecimal.ZERO;
-            double weightSum = 0.0;
-            for (Product p : items) {
-                if (p instanceof Shippable s) {
-                    double w = Optional.ofNullable(s.weight()).orElse(0.0);
-                    if (w > 0) {
-                        BigDecimal wBD = BigDecimal.valueOf(w);
-                        weightedSum = weightedSum.add(p.price().multiply(wBD));
-                        weightSum += w;
-                    }
-                }
-            }
-            BigDecimal avg;
+        byCat.forEach((category, products) -> {
+            List<Shippable> shippableList = products.stream()
+                    .filter(product -> product instanceof Shippable)
+                    .map(product -> (Shippable) product)
+                    .filter(shippable -> Optional.of(shippable.weight()).orElse(0.0) > 0)
+                    .toList();
+            BigDecimal weightedSum = shippableList.stream()
+                    .map(shippable ->
+                            ((Product) shippable).price().multiply(BigDecimal.valueOf(shippable.weight())))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            double weightSum = shippableList.stream()
+                    .mapToDouble(Shippable::weight)
+                    .sum();
+            BigDecimal average;
             if (weightSum > 0) {
-                avg = weightedSum.divide(BigDecimal.valueOf(weightSum), 2, RoundingMode.HALF_UP);
+                average = weightedSum.divide(BigDecimal.valueOf(weightSum), 2, RoundingMode.HALF_UP);
             } else {
-                BigDecimal sum = items.stream().map(Product::price).reduce(BigDecimal.ZERO, BigDecimal::add);
-                avg = sum.divide(BigDecimal.valueOf(items.size()), 2, RoundingMode.HALF_UP);
+                BigDecimal sum = products.stream().map(Product::price).reduce(BigDecimal.ZERO, BigDecimal::add);
+                average = sum.divide(BigDecimal.valueOf(products.size()), 2, RoundingMode.HALF_UP);
             }
-            result.put(cat, avg);
-        }
+            result.put(category, average);
+        });
         return result;
+//        Map<Category, BigDecimal> result = new HashMap<>();
+//        for (Map.Entry<Category, List<Product>> e : byCat.entrySet()) {
+//            Category cat = e.getKey();
+//            List<Product> items = e.getValue();
+//            BigDecimal weightedSum = BigDecimal.ZERO;
+//            double weightSum = 0.0;
+//            for (Product p : items) {
+//                if (p instanceof Shippable s) {
+//                    double w = Optional.ofNullable(s.weight()).orElse(0.0);
+//                    if (w > 0) {
+//                        BigDecimal wBD = BigDecimal.valueOf(w);
+//                        weightedSum = weightedSum.add(p.price().multiply(wBD));
+//                        weightSum += w;
+//                    }
+//                }
+//            }
+//            BigDecimal avg;
+//            if (weightSum > 0) {
+//                avg = weightedSum.divide(BigDecimal.valueOf(weightSum), 2, RoundingMode.HALF_UP);
+//            } else {
+//                BigDecimal sum = items.stream().map(Product::price).reduce(BigDecimal.ZERO, BigDecimal::add);
+//                avg = sum.divide(BigDecimal.valueOf(items.size()), 2, RoundingMode.HALF_UP);
+//            }
+//            result.put(cat, avg);
+//        }
+//        return result;
     }
     
     /**
@@ -218,7 +235,7 @@ class WarehouseAnalyzer {
             BigDecimal discounted = p.price();
             if (p instanceof Perishable per) {
                 LocalDate exp = per.expirationDate();
-                long daysBetween = java.time.temporal.ChronoUnit.DAYS.between(today, exp);
+                long daysBetween = ChronoUnit.DAYS.between(today, exp);
                 if (daysBetween == 0) {
                     discounted = p.price().multiply(new BigDecimal("0.50"));
                 } else if (daysBetween == 1) {
