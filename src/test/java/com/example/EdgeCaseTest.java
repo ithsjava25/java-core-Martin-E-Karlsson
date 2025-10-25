@@ -188,7 +188,7 @@ class EdgeCaseTest {
         @Test
         @DisplayName("📊 should identify products with abnormal pricing (outliers)")
         /**
-         * Detects price outliers using mean and standard deviation.
+         * Detects price outliers using interquartile range.
          * Arrange: mostly normal-priced items around 15, plus very cheap and very expensive outliers.
          * Act: analyzer.findPriceOutliers(2.0).
          * Assert: returns exactly the two outliers ("Expensive" and "Cheap").
@@ -207,12 +207,12 @@ class EdgeCaseTest {
             warehouse.addProduct(outlierHigh);
             warehouse.addProduct(outlierLow);
 
-            // Act - Find outliers (products with price > 2 standard deviations from mean)
+            // Act - Find outliers which fall outside the interquartile range
             List<Product> outliers = analyzer.findPriceOutliers();
 
             // Assert
             assertThat(outliers)
-                    .as("Should identify statistical outliers beyond 2 standard deviations")
+                    .as("Should identify 2 statistical outliers")
                     .hasSize(2)
                     .extracting(Product::name)
                     .containsExactlyInAnyOrder("Expensive", "Cheap");

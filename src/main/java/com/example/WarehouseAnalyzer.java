@@ -127,10 +127,7 @@ class WarehouseAnalyzer {
     }
     
     /**
-     * Identifies products whose price deviates from the mean by more than the specified
-     * number of standard deviations. Uses population standard deviation over all products.
-     * Test expectation: with a mostly tight cluster and two extremes, calling with 2.0 returns the two extremes.
-     *
+     * Identifies products whose price deviates from the mean using an Interquartile Range algorithm.
      * @return list of products considered outliers
      */
     public List<Product> findPriceOutliers() {
@@ -198,8 +195,6 @@ class WarehouseAnalyzer {
      * @return a map from Product to its discounted price
      */
     public Map<Product, BigDecimal> calculateExpirationBasedDiscounts() {
-//        Map<Product, BigDecimal> result = new HashMap<>();
-//        LocalDate today = LocalDate.now();
         return warehouse.getProducts().stream()
                 .filter(product -> product instanceof Perishable)
                 .collect(Collectors.toMap(
@@ -207,27 +202,13 @@ class WarehouseAnalyzer {
                         WarehouseAnalyzer::calculateProductDiscount
                         )
                 );
-//        for (Product p : warehouse.getProducts()) {
-//            BigDecimal discounted = p.price();
-//            if (p instanceof Perishable per) {
-//                LocalDate exp = per.expirationDate();
-//                long daysBetween = ChronoUnit.DAYS.between(today, exp);
-//                if (daysBetween == 0) {
-//                    discounted = p.price().multiply(new BigDecimal("0.50"));
-//                } else if (daysBetween == 1) {
-//                    discounted = p.price().multiply(new BigDecimal("0.70"));
-//                } else if (daysBetween > 1 && daysBetween <= 3) {
-//                    discounted = p.price().multiply(new BigDecimal("0.85"));
-//                } else {
-//                    discounted = p.price();
-//                }
-//                discounted = discounted.setScale(2, RoundingMode.HALF_UP);
-//            }
-//            result.put(p, discounted);
-//        }
-//        return result;
     }
 
+    /**
+     * Takes a Product and returns a discounted price based on how soon it expires.
+     * @param product An instance of Product with the Perishable interface implemented.
+     * @return A possibly discounted price of the type BigDecimal.
+     */
     private static BigDecimal calculateProductDiscount(Product product) {
         Perishable perishable = (Perishable) product;
         LocalDate expirationDate = perishable.expirationDate();
@@ -282,14 +263,17 @@ class WarehouseAnalyzer {
     public InventoryStatistics getInventoryStatistics() {
         List<Product> items = warehouse.getProducts();
         int totalProducts = items.size();
-        BigDecimal totalValue = items.stream().map(Product::price).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal averagePrice = totalProducts == 0 ? BigDecimal.ZERO : totalValue.divide(BigDecimal.valueOf(totalProducts), 2, RoundingMode.HALF_UP);
-        int expiredCount = 0;
-        for (Product p : items) {
-            if (p instanceof Perishable per && per.expirationDate().isBefore(LocalDate.now())) {
-                expiredCount++;
-            }
-        }
+        BigDecimal totalValue = items.stream()
+                .map(Product::price)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal averagePrice = totalProducts ==
+                0 ? BigDecimal.ZERO :
+                totalValue.divide(BigDecimal.valueOf(totalProducts),
+                2, RoundingMode.HALF_UP);
+        int expiredCount = (int) items.stream()
+                .filter(product -> product instanceof Perishable perishable &&
+                        perishable.expirationDate().isBefore(LocalDate.now()))
+                .count();
         int categoryCount = (int) items.stream().map(Product::category).distinct().count();
         Product mostExpensive = items.stream().max(Comparator.comparing(Product::price)).orElse(null);
         Product cheapest = items.stream().min(Comparator.comparing(Product::price)).orElse(null);
