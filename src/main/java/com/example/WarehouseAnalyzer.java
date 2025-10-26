@@ -1,10 +1,11 @@
 package com.example;
 
 import java.math.BigDecimal;
-import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -28,14 +29,14 @@ class WarehouseAnalyzer {
      * @return a list of products with minPrice <= price <= maxPrice, in the warehouse's iteration order
      */
     public List<Product> findProductsInPriceRange(BigDecimal minPrice, BigDecimal maxPrice) {
-        List<Product> result = new ArrayList<>();
-        for (Product p : warehouse.getProducts()) {
-            BigDecimal price = p.price();
-            if (price.compareTo(minPrice) >= 0 && price.compareTo(maxPrice) <= 0) {
-                result.add(p);
-            }
-        }
-        return result;
+        if (minPrice == null)
+            throw new IllegalArgumentException("minPrice must not be null");
+        if (maxPrice == null)
+            throw new IllegalArgumentException("maxPrice must not be null");
+        return warehouse.getProducts().stream()
+                .filter(product -> product.price.compareTo(minPrice)>=0 &&
+                        product.price.compareTo(maxPrice) <= 0)
+                .toList();
     }
     
     /**
@@ -47,18 +48,16 @@ class WarehouseAnalyzer {
      * @return list of Perishable items expiring within the window
      */
     public List<Perishable> findProductsExpiringWithinDays(int days) {
+        if (days <= 0)
+            throw new IllegalArgumentException("Days must be greater than 0.");
         LocalDate today = LocalDate.now();
         LocalDate end = today.plusDays(days);
-        List<Perishable> result = new ArrayList<>();
-        for (Product p : warehouse.getProducts()) {
-            if (p instanceof Perishable per) {
-                LocalDate exp = per.expirationDate();
-                if (!exp.isBefore(today) && !exp.isAfter(end)) {
-                    result.add(per);
-                }
-            }
-        }
-        return result;
+        return warehouse.getProducts().stream()
+                .filter(product -> product instanceof Perishable)
+                .map(product -> (Perishable) product)
+                .filter(perishable -> !perishable.expirationDate().isBefore(today) &&
+                        !perishable.expirationDate().isAfter(end))
+                .toList();
     }
     
     /**
@@ -71,13 +70,9 @@ class WarehouseAnalyzer {
      */
     public List<Product> searchProductsByName(String searchTerm) {
         String term = searchTerm.toLowerCase(Locale.ROOT);
-        List<Product> result = new ArrayList<>();
-        for (Product p : warehouse.getProducts()) {
-            if (p.name().toLowerCase(Locale.ROOT).contains(term)) {
-                result.add(p);
-            }
-        }
-        return result;
+        return warehouse.getProducts().stream()
+                .filter(product -> product.name.toLowerCase().contains(term))
+                .toList();
     }
     
     /**
@@ -88,13 +83,9 @@ class WarehouseAnalyzer {
      * @return list of products with price > threshold
      */
     public List<Product> findProductsAbovePrice(BigDecimal price) {
-        List<Product> result = new ArrayList<>();
-        for (Product p : warehouse.getProducts()) {
-            if (p.price().compareTo(price) > 0) {
-                result.add(p);
-            }
-        }
-        return result;
+        return warehouse.getProducts().stream()
+                .filter(product -> product.price.compareTo(price) > 0)
+                .toList();
     }
     
     // Analytics Methods
@@ -110,59 +101,53 @@ class WarehouseAnalyzer {
         Map<Category, List<Product>> byCat = warehouse.getProducts().stream()
                 .collect(Collectors.groupingBy(Product::category));
         Map<Category, BigDecimal> result = new HashMap<>();
-        for (Map.Entry<Category, List<Product>> e : byCat.entrySet()) {
-            Category cat = e.getKey();
-            List<Product> items = e.getValue();
-            BigDecimal weightedSum = BigDecimal.ZERO;
-            double weightSum = 0.0;
-            for (Product p : items) {
-                if (p instanceof Shippable s) {
-                    double w = Optional.ofNullable(s.weight()).orElse(0.0);
-                    if (w > 0) {
-                        BigDecimal wBD = BigDecimal.valueOf(w);
-                        weightedSum = weightedSum.add(p.price().multiply(wBD));
-                        weightSum += w;
-                    }
-                }
-            }
-            BigDecimal avg;
-            if (weightSum > 0) {
-                avg = weightedSum.divide(BigDecimal.valueOf(weightSum), 2, RoundingMode.HALF_UP);
+        byCat.forEach((category, products) -> {
+            List<Shippable> shippableList = products.stream()
+                    .filter(product -> product instanceof Shippable)
+                    .map(product -> (Shippable) product)
+                    .filter(shippable -> Optional.of(shippable.weight()).orElse(0.0) > 0)
+                    .toList();
+            //If there are shippable products in the category calculate weighted average otherwise calculate a simple arithmetic mean.
+            if (!shippableList.isEmpty()) {
+                BigDecimal weightedSum = shippableList.stream()
+                        .map(shippable ->
+                                ((Product) shippable).price().multiply(BigDecimal.valueOf(shippable.weight())))
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                double weightSum = shippableList.stream()
+                        .mapToDouble(Shippable::weight)
+                        .sum();
+                result.put(category, weightedSum.divide(BigDecimal.valueOf(weightSum), 2, RoundingMode.HALF_UP));
             } else {
-                BigDecimal sum = items.stream().map(Product::price).reduce(BigDecimal.ZERO, BigDecimal::add);
-                avg = sum.divide(BigDecimal.valueOf(items.size()), 2, RoundingMode.HALF_UP);
+                result.put(category, products.stream()
+                        .map(Product::price)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+                        .divide(BigDecimal.valueOf(products.size()), 2, RoundingMode.HALF_UP));
             }
-            result.put(cat, avg);
-        }
+        });
         return result;
     }
     
     /**
-     * Identifies products whose price deviates from the mean by more than the specified
-     * number of standard deviations. Uses population standard deviation over all products.
-     * Test expectation: with a mostly tight cluster and two extremes, calling with 2.0 returns the two extremes.
-     *
-     * @param standardDeviations threshold in standard deviations (e.g., 2.0)
+     * Identifies products whose price deviates from the mean using an Interquartile Range algorithm.
      * @return list of products considered outliers
      */
-    public List<Product> findPriceOutliers(double standardDeviations) {
+    public List<Product> findPriceOutliers() {
         List<Product> products = warehouse.getProducts();
-        int n = products.size();
+        List<Double> prices = products.stream()
+                .map(product -> product.price.doubleValue())
+                .sorted()
+                .toList();
+        int n = prices.size();
         if (n == 0) return List.of();
-        double sum = products.stream().map(Product::price).mapToDouble(bd -> bd.doubleValue()).sum();
-        double mean = sum / n;
-        double variance = products.stream()
-                .map(Product::price)
-                .mapToDouble(bd -> Math.pow(bd.doubleValue() - mean, 2))
-                .sum() / n;
-        double std = Math.sqrt(variance);
-        double threshold = standardDeviations * std;
-        List<Product> outliers = new ArrayList<>();
-        for (Product p : products) {
-            double diff = Math.abs(p.price().doubleValue() - mean);
-            if (diff > threshold) outliers.add(p);
-        }
-        return outliers;
+        double firstQuartile = calculatePercentile(prices, 0.25);
+        double thirdQuartile = calculatePercentile(prices, 0.75);
+        double interquartileRange = thirdQuartile - firstQuartile;
+        double lowerLimit = firstQuartile - 1.5 * interquartileRange;
+        double upperLimit = thirdQuartile + 1.5 * interquartileRange;
+        return products.stream()
+                .filter(product -> product.price.doubleValue() < lowerLimit ||
+                        product.price.doubleValue() > upperLimit)
+                .toList();
     }
     
     /**
@@ -178,30 +163,23 @@ class WarehouseAnalyzer {
         double maxW = maxWeightPerGroup.doubleValue();
         List<Shippable> items = warehouse.shippableProducts();
         // Sort by descending weight (First-Fit Decreasing)
-        items.sort((a, b) -> Double.compare(Objects.requireNonNullElse(b.weight(), 0.0), Objects.requireNonNullElse(a.weight(), 0.0)));
+        items = items.stream().sorted((a, b) -> Double.compare(b.weight(),
+                a.weight())).toList();
+
         List<List<Shippable>> bins = new ArrayList<>();
-        for (Shippable item : items) {
-            double w = Objects.requireNonNullElse(item.weight(), 0.0);
-            boolean placed = false;
-            for (List<Shippable> bin : bins) {
-                double binWeight = bin.stream().map(Shippable::weight).reduce(0.0, Double::sum);
-                if (binWeight + w <= maxW) {
-                    bin.add(item);
-                    placed = true;
-                    break;
-                }
-            }
-            if (!placed) {
-                List<Shippable> newBin = new ArrayList<>();
-                newBin.add(item);
-                bins.add(newBin);
-            }
-        }
+        items.forEach(item -> bins.stream()
+                .filter(bin -> maxW - item.weight() >= bin.stream().
+                        map(Shippable::weight).reduce(0.0, Double::sum))
+                .findFirst()
+                .ifPresentOrElse(
+                        bin -> bin.add(item),
+                        () -> bins.add(new ArrayList<>(List.of(item)))
+                ));
         List<ShippingGroup> groups = new ArrayList<>();
         for (List<Shippable> bin : bins) groups.add(new ShippingGroup(bin));
         return groups;
     }
-    
+
     // Business Rules Methods
     /**
      * Calculates discounted prices for perishable products based on proximity to expiration.
@@ -215,29 +193,35 @@ class WarehouseAnalyzer {
      * @return a map from Product to its discounted price
      */
     public Map<Product, BigDecimal> calculateExpirationBasedDiscounts() {
-        Map<Product, BigDecimal> result = new HashMap<>();
-        LocalDate today = LocalDate.now();
-        for (Product p : warehouse.getProducts()) {
-            BigDecimal discounted = p.price();
-            if (p instanceof Perishable per) {
-                LocalDate exp = per.expirationDate();
-                long daysBetween = java.time.temporal.ChronoUnit.DAYS.between(today, exp);
-                if (daysBetween == 0) {
-                    discounted = p.price().multiply(new BigDecimal("0.50"));
-                } else if (daysBetween == 1) {
-                    discounted = p.price().multiply(new BigDecimal("0.70"));
-                } else if (daysBetween > 1 && daysBetween <= 3) {
-                    discounted = p.price().multiply(new BigDecimal("0.85"));
-                } else {
-                    discounted = p.price();
-                }
-                discounted = discounted.setScale(2, RoundingMode.HALF_UP);
-            }
-            result.put(p, discounted);
-        }
-        return result;
+        return warehouse.getProducts().stream()
+                .filter(product -> product instanceof Perishable)
+                .collect(Collectors.toMap(
+                        Function.identity(),
+                        WarehouseAnalyzer::calculateProductDiscount
+                        )
+                );
     }
-    
+
+    /**
+     * Takes a Product and returns a discounted price based on how soon it expires.
+     * @param product An instance of Product with the Perishable interface implemented.
+     * @return A possibly discounted price of the type BigDecimal.
+     */
+    private static BigDecimal calculateProductDiscount(Product product) {
+        Perishable perishable = (Perishable) product;
+        LocalDate expirationDate = perishable.expirationDate();
+        long daysBetween = ChronoUnit.DAYS.between(LocalDate.now(), expirationDate);
+        BigDecimal price = product.price();
+        if (daysBetween == 0)
+            return price.multiply(new BigDecimal("0.50")).setScale(2, RoundingMode.HALF_UP);
+        else if (daysBetween == 1)
+            return price.multiply(new BigDecimal("0.70")).setScale(2, RoundingMode.HALF_UP);
+        else if (daysBetween > 1 && daysBetween <= 3)
+            return price.multiply(new BigDecimal("0.85")).setScale(2, RoundingMode.HALF_UP);
+        else
+            return price;
+    }
+
     /**
      * Evaluates inventory business rules and returns a summary:
      *  - High-value percentage: proportion of products considered high-value (e.g., price >= some threshold).
@@ -245,7 +229,6 @@ class WarehouseAnalyzer {
      *    when percentage exceeds 70%.
      *  - Category diversity: count of distinct categories in the inventory. The tests expect at least 2.
      *  - Convenience booleans: highValueWarning (percentage > 70%) and minimumDiversity (category count >= 2).
-     *
      * Note: The exact high-value threshold is implementation-defined, but the provided tests create a clear
      * separation using very expensive electronics (e.g., 2000) vs. low-priced food items (e.g., 10),
      * allowing percentage computation regardless of the chosen cutoff as long as it matches the scenario.
@@ -277,18 +260,37 @@ class WarehouseAnalyzer {
     public InventoryStatistics getInventoryStatistics() {
         List<Product> items = warehouse.getProducts();
         int totalProducts = items.size();
-        BigDecimal totalValue = items.stream().map(Product::price).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal averagePrice = totalProducts == 0 ? BigDecimal.ZERO : totalValue.divide(BigDecimal.valueOf(totalProducts), 2, RoundingMode.HALF_UP);
-        int expiredCount = 0;
-        for (Product p : items) {
-            if (p instanceof Perishable per && per.expirationDate().isBefore(LocalDate.now())) {
-                expiredCount++;
-            }
-        }
+        BigDecimal totalValue = items.stream()
+                .map(Product::price)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal averagePrice = totalProducts ==
+                0 ? BigDecimal.ZERO :
+                totalValue.divide(BigDecimal.valueOf(totalProducts),
+                2, RoundingMode.HALF_UP);
+        int expiredCount = (int) items.stream()
+                .filter(product -> product instanceof Perishable perishable &&
+                        perishable.expirationDate().isBefore(LocalDate.now()))
+                .count();
         int categoryCount = (int) items.stream().map(Product::category).distinct().count();
         Product mostExpensive = items.stream().max(Comparator.comparing(Product::price)).orElse(null);
         Product cheapest = items.stream().min(Comparator.comparing(Product::price)).orElse(null);
         return new InventoryStatistics(totalProducts, totalValue, averagePrice, expiredCount, categoryCount, mostExpensive, cheapest);
+    }
+
+    /**
+     * Calculates a specified percentile on a list of doubles
+     * @param doubleList A list of doubles
+     * @param percentile The desired percentile to be calculated written as decimal number between 0.00 and 1.00
+     * @return The value of the approximated percentile as a double
+     */
+    private static double calculatePercentile(List<Double> doubleList, double percentile) {
+        int numberOfElements = doubleList.size();
+        double fractionalIndex = percentile * (numberOfElements - 1);
+        int lowerElement = (int) Math.floor(fractionalIndex);
+        int upperElement = (int) Math.ceil(fractionalIndex);
+        if (lowerElement == upperElement) return doubleList.get(lowerElement);
+        return doubleList.get(lowerElement) + (fractionalIndex - lowerElement) *
+                (doubleList.get(upperElement) - doubleList.get(lowerElement));
     }
 }
 
