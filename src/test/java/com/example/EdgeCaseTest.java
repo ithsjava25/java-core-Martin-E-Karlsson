@@ -190,7 +190,8 @@ class EdgeCaseTest {
         /**
          * Detects price outliers using interquartile range.
          * Arrange: mostly normal-priced items around 15, plus very cheap and very expensive outliers.
-         * Act: analyzer.findPriceOutliers(2.0).
+         * Act: analyzer.findPriceOutliers(2.0).+
+         *
          * Assert: returns exactly the two outliers ("Expensive" and "Cheap").
          */
         void should_identifyPriceOutliers_usingStatistics() {

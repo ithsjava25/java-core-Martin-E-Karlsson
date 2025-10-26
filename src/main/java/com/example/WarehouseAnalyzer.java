@@ -107,21 +107,22 @@ class WarehouseAnalyzer {
                     .map(product -> (Shippable) product)
                     .filter(shippable -> Optional.of(shippable.weight()).orElse(0.0) > 0)
                     .toList();
-            BigDecimal weightedSum = shippableList.stream()
-                    .map(shippable ->
-                            ((Product) shippable).price().multiply(BigDecimal.valueOf(shippable.weight())))
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-            double weightSum = shippableList.stream()
-                    .mapToDouble(Shippable::weight)
-                    .sum();
-            BigDecimal average;
-            if (weightSum > 0) {
-                average = weightedSum.divide(BigDecimal.valueOf(weightSum), 2, RoundingMode.HALF_UP);
+            //If there are shippable products in the category calculate weighted average otherwise calculate a simple arithmetic mean.
+            if (!shippableList.isEmpty()) {
+                BigDecimal weightedSum = shippableList.stream()
+                        .map(shippable ->
+                                ((Product) shippable).price().multiply(BigDecimal.valueOf(shippable.weight())))
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                double weightSum = shippableList.stream()
+                        .mapToDouble(Shippable::weight)
+                        .sum();
+                result.put(category, weightedSum.divide(BigDecimal.valueOf(weightSum), 2, RoundingMode.HALF_UP));
             } else {
-                BigDecimal sum = products.stream().map(Product::price).reduce(BigDecimal.ZERO, BigDecimal::add);
-                average = sum.divide(BigDecimal.valueOf(products.size()), 2, RoundingMode.HALF_UP);
+                result.put(category, products.stream()
+                        .map(Product::price)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+                        .divide(BigDecimal.valueOf(products.size()), 2, RoundingMode.HALF_UP));
             }
-            result.put(category, average);
         });
         return result;
     }
@@ -136,7 +137,6 @@ class WarehouseAnalyzer {
                 .map(product -> product.price.doubleValue())
                 .sorted()
                 .toList();
-        IO.println(prices.toString());
         int n = prices.size();
         if (n == 0) return List.of();
         double firstQuartile = calculatePercentile(prices, 0.25);
@@ -167,16 +167,14 @@ class WarehouseAnalyzer {
                 a.weight())).toList();
 
         List<List<Shippable>> bins = new ArrayList<>();
-        items.forEach(item -> {
-            bins.stream()
-                    .filter(bin -> maxW - item.weight() >= bin.stream().
-                            map(Shippable::weight).reduce(0.0, Double::sum))
-                    .findFirst()
-                    .ifPresentOrElse(
-                            bin -> bin.add(item),
-                            () -> bins.add(new ArrayList<>(List.of(item)))
-                    );
-        } );
+        items.forEach(item -> bins.stream()
+                .filter(bin -> maxW - item.weight() >= bin.stream().
+                        map(Shippable::weight).reduce(0.0, Double::sum))
+                .findFirst()
+                .ifPresentOrElse(
+                        bin -> bin.add(item),
+                        () -> bins.add(new ArrayList<>(List.of(item)))
+                ));
         List<ShippingGroup> groups = new ArrayList<>();
         for (List<Shippable> bin : bins) groups.add(new ShippingGroup(bin));
         return groups;
@@ -231,7 +229,6 @@ class WarehouseAnalyzer {
      *    when percentage exceeds 70%.
      *  - Category diversity: count of distinct categories in the inventory. The tests expect at least 2.
      *  - Convenience booleans: highValueWarning (percentage > 70%) and minimumDiversity (category count >= 2).
-     *
      * Note: The exact high-value threshold is implementation-defined, but the provided tests create a clear
      * separation using very expensive electronics (e.g., 2000) vs. low-priced food items (e.g., 10),
      * allowing percentage computation regardless of the chosen cutoff as long as it matches the scenario.
